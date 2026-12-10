@@ -1,0 +1,105 @@
+name: Build IPAs (sin firmar)
+
+on:
+  workflow_dispatch:
+    inputs:
+      xbox360:
+        description: "Xenia / Xbox 360 (XeniOS, requiere JIT)"
+        type: boolean
+        default: true
+      xbox_jit:
+        description: "Xemu / Xbox original con JIT (DukeX)"
+        type: boolean
+        default: true
+      xbox_nojit:
+        description: "Xemu / Xbox original sin JIT (DukeX con interprete TCI, experimental)"
+        type: boolean
+        default: true
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/**"
+
+env:
+  XENIOS_REF: xenios
+  DUKEX_REF: master
+
+jobs:
+  xbox360:
+    name: Xenia (Xbox 360, JIT obligatorio)
+    if: github.event_name != 'workflow_dispatch' || inputs.xbox360
+    runs-on: macos-26
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Clonar XeniOS
+        run: git clone --depth 1 --branch "$XENIOS_REF" https://github.com/xenios-jp/XeniOS.git src
+
+      - name: Submodulos
+        working-directory: src
+        run: |
+          git submodule update --init --depth=1 -j"$(sysctl -n hw.ncpu)" \
+            $(grep -oE 'path = .+' .gitmodules | sed 's/path = //' \
+              | grep -Ev '^(third_party/DirectXShaderCompiler|third_party/mesa|third_party/wxWidgets)$')
+
+      - name: Herramientas
+        run: brew install cmake ninja || true
+
+      - name: Metal Toolchain
+        run: |
+          for attempt in 1 2 3 4 5; do
+            if sudo xcodebuild -downloadComponent MetalToolchain && xcrun -sdk iphoneos metal --version; then
+              exit 0
+            fi
+            sleep $((attempt * 30))
+          done
+          echo "::error::No se pudo instalar MetalToolchain"
+          exit 1
+
+      - name: Slang y datos
+        working-directory: src
+        run: |
+          ./xenia-build.py slang
+          ./xenia-build.py fetchdata || true
+          cmake --list-presets || true
+
+      - name: Configurar CMake para iOS
+        working-directory: src
+        run: |
+          cmake -S . -B build-ios -G "Ninja Multi-Config" \
+            -DCMAKE_SYSTEM_NAME=iOS \
+            -DCMAKE_OSX_SYSROOT=iphoneos \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=26.0
+
+      - name: Compilar y empaquetar IPA
+        working-directory: src
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          tools/build_apple_release.sh \
+            --ios-build-dir build-ios \
+            --out "$GITHUB_WORKSPACE/out" \
+            --ios-min 26.0 \
+            --channel preview \
+            --stage alpha
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Xbox360-XeniOS-ipa
+          path: out/*.ipa
+          if-no-files-found: error
+
+  xbox-original-jit:
+    name: Xemu (Xbox original, JIT)
+    if: github.event_name != 'workflow_dispatch' || inputs.xbox_jit
+    uses: ./.github/workflows/dukex.yml
+    with:
+      mode: jit
+
+  xbox-original-nojit:
+    name: Xemu (Xbox original, sin JIT experimental)
+    if: github.event_name != 'workflow_dispatch' || inputs.xbox_nojit
+    uses: ./.github/workflows/dukex.yml
+    with:
+      mode: nojit
