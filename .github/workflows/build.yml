@@ -71,6 +71,15 @@ jobs:
             test -e "$p" || { echo "::error::Falta $p (fetchdata no lo creó)"; exit 1; }
           done
 
+      - name: Compilar shader compiler del host
+        working-directory: src
+        run: |
+          cmake -S . -B build-host -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-host --target xenia-shader-cc
+          tool="$(find build-host -type f -name xenia-shader-cc -perm -u+x -print -quit)"
+          [ -n "${tool}" ] || { echo "::error::xenia-shader-cc was not built"; exit 1; }
+          echo "XENIA_SHADER_CC=${{ github.workspace }}/src/${tool}" >> "$GITHUB_ENV"
+
       - name: Configurar CMake para iOS
         working-directory: src
         run: |
@@ -79,7 +88,8 @@ jobs:
             -DCMAKE_OSX_SYSROOT=iphoneos \
             -DCMAKE_OSX_ARCHITECTURES=arm64 \
             -DCMAKE_OSX_DEPLOYMENT_TARGET=26.0 \
-            -DXENIA_IOS_COMPATIBILITY_DATA_DIR="${{ github.workspace }}/src/build/data_repos/game-compatibility"
+            -DXENIA_IOS_COMPATIBILITY_DATA_DIR="${{ github.workspace }}/src/build/data_repos/game-compatibility" \
+            -DXENIA_IOS_HOST_SHADER_COMPILER="${XENIA_SHADER_CC}"
 
       - name: Compilar y empaquetar IPA
         working-directory: src

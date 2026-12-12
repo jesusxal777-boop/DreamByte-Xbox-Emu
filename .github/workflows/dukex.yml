@@ -45,14 +45,27 @@ jobs:
         run: |
           git clone --depth 1 https://github.com/microsoft/vcpkg "$HOME/vcpkg"
           "$HOME/vcpkg/bootstrap-vcpkg.sh" -disableMetrics
+          # Triplet propio: igual al arm64-ios de la comunidad, más
+          # -framework CoreFoundation. glib 2.90.2 enlaza libintl, que en
+          # Apple usa CoreFoundation (run #2: símbolos _CFArrayGetCount y
+          # compañía sin definir al enlazar glib en debug).
+          mkdir -p "$GITHUB_WORKSPACE/.vcpkg-triplets"
+          {
+            echo 'set(VCPKG_TARGET_ARCHITECTURE arm64)'
+            echo 'set(VCPKG_CRT_LINKAGE dynamic)'
+            echo 'set(VCPKG_LIBRARY_LINKAGE static)'
+            echo 'set(VCPKG_CMAKE_SYSTEM_NAME iOS)'
+            echo 'set(VCPKG_LINKER_FLAGS "-framework CoreFoundation")'
+          } > "$GITHUB_WORKSPACE/.vcpkg-triplets/arm64-ios.cmake"
+          cat "$GITHUB_WORKSPACE/.vcpkg-triplets/arm64-ios.cmake"
           cd "$HOME/dukex"
           if [ -f vcpkg.json ]; then
-            "$HOME/vcpkg/vcpkg" install --triplet arm64-ios
+            "$HOME/vcpkg/vcpkg" install --triplet arm64-ios --overlay-triplets="$GITHUB_WORKSPACE/.vcpkg-triplets"
             echo "XEMU_IOS_VCPKG_PREFIX=$HOME/dukex/vcpkg_installed/arm64-ios" >> "$GITHUB_ENV"
           else
             for pkg in zlib libpng pixman openssl sdl3 glib libslirp; do
               echo "=== instalando $pkg ==="
-              "$HOME/vcpkg/vcpkg" install --triplet arm64-ios "$pkg" || exit 1
+              "$HOME/vcpkg/vcpkg" install --triplet arm64-ios --overlay-triplets="$GITHUB_WORKSPACE/.vcpkg-triplets" "$pkg" || exit 1
             done
             echo "VCPKG_ROOT=$HOME/vcpkg" >> "$GITHUB_ENV"
           fi
