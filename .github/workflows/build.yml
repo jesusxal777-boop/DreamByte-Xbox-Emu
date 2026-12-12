@@ -61,8 +61,15 @@ jobs:
         working-directory: src
         run: |
           ./xenia-build.py slang
-          ./xenia-build.py fetchdata || true
+          ./xenia-build.py fetchdata
           cmake --list-presets || true
+
+      - name: Verificar datos iOS
+        working-directory: src
+        run: |
+          for p in build/data_repos/SDL_GameControllerDB/gamecontrollerdb.txt build/data_repos/game-patches/patches build/data_repos/game-compatibility; do
+            test -e "$p" || { echo "::error::Falta $p (fetchdata no lo creó)"; exit 1; }
+          done
 
       - name: Configurar CMake para iOS
         working-directory: src
@@ -71,7 +78,8 @@ jobs:
             -DCMAKE_SYSTEM_NAME=iOS \
             -DCMAKE_OSX_SYSROOT=iphoneos \
             -DCMAKE_OSX_ARCHITECTURES=arm64 \
-            -DCMAKE_OSX_DEPLOYMENT_TARGET=26.0
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=26.0 \
+            -DXENIA_IOS_COMPATIBILITY_DATA_DIR="${{ github.workspace }}/src/build/data_repos/game-compatibility"
 
       - name: Compilar y empaquetar IPA
         working-directory: src
@@ -83,6 +91,15 @@ jobs:
             --ios-min 26.0 \
             --channel preview \
             --stage alpha
+
+      - name: Subir logs de CMake si falla el configure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cmake-config-logs
+          path: |
+            src/build-ios/CMakeFiles/CMakeOutput.log
+            src/build-ios/CMakeFiles/CMakeError.log
 
       - uses: actions/upload-artifact@v4
         with:

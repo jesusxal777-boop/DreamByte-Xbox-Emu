@@ -41,7 +41,7 @@ jobs:
           echo "MOLTENVK_ROOT=$(dirname "$(dirname "$(dirname "$VKH")")")" >> "$GITHUB_ENV"
           echo "MOLTENVK_FRAMEWORK=$(find "$HOME/mvk" -type d -path '*ios-arm64/MoltenVK.framework' | head -1)" >> "$GITHUB_ENV"
 
-      - name: vcpkg (arm64-ios)
+      - name: vcpkg (arm64-ios) — por paquete
         run: |
           git clone --depth 1 https://github.com/microsoft/vcpkg "$HOME/vcpkg"
           "$HOME/vcpkg/bootstrap-vcpkg.sh" -disableMetrics
@@ -50,9 +50,24 @@ jobs:
             "$HOME/vcpkg/vcpkg" install --triplet arm64-ios
             echo "XEMU_IOS_VCPKG_PREFIX=$HOME/dukex/vcpkg_installed/arm64-ios" >> "$GITHUB_ENV"
           else
-            "$HOME/vcpkg/vcpkg" install --triplet arm64-ios glib pixman libslirp openssl zlib libpng sdl3
+            for pkg in zlib libpng pixman openssl sdl3 glib libslirp; do
+              echo "=== instalando $pkg ==="
+              "$HOME/vcpkg/vcpkg" install --triplet arm64-ios "$pkg" || exit 1
+            done
             echo "VCPKG_ROOT=$HOME/vcpkg" >> "$GITHUB_ENV"
           fi
+
+      - name: Subir logs de vcpkg si falla
+        if: failure()
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/vcpkg-logs"
+          cp -R "$HOME/vcpkg/buildtrees" "$GITHUB_WORKSPACE/vcpkg-logs/" 2>/dev/null || true
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: vcpkg-logs
+          path: vcpkg-logs/
 
       - name: Nucleo xemu (iOS)
         run: |
